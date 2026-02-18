@@ -4,7 +4,11 @@ using Nocodb
 makedocs(;
     modules=[Nocodb],
     sitename="Nocodb.jl",
-    pages=["Home" => "index.md"],
+    pages=[
+        "Home"          => "index.md",
+        "Tutorial"      => "tutorial.md",
+        "API Reference" => "api.md",
+    ],
     remotes=nothing,
 )
 
