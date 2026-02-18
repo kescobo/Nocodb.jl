@@ -2,31 +2,40 @@ const FILTER_OPS = ("eq","neq","lt","lte","gt","gte",
                     "like","nlike","is","isnot","in","notin",
                     "isblank","isnotblank")
 
-struct Filter
+struct DBFilter
     col::String; op::String; val::String
-    function Filter(col, op, val)
+    function DBFilter(col, op, val)
         op in FILTER_OPS || error("Unknown op: $op")
         new(String(col), String(op), string(val))
     end
 end
-Filter(col::Symbol, op, val) = Filter(string(col), op, val)
+DBFilter(col::Symbol, op, val) = DBFilter(string(col), op, val)
 
-struct CompoundFilter
+macro dbf_str(s)
+    parts = strip.(split(s, ","))
+    length(parts) == 3 || error("dbf string must be \"col,op,val\", got: \"$s\"")
+    col, op, val = parts
+    :(DBFilter($col, $op, $val))
+end
+
+struct DBCompoundFilter
     combinator::String
-    parts::Vector{Union{Filter,CompoundFilter}}
+    parts::Vector{Union{DBFilter,DBCompoundFilter}}
 end
-and(fs...) = CompoundFilter("and", collect(Union{Filter,CompoundFilter}, fs))
-or(fs...)  = CompoundFilter("or",  collect(Union{Filter,CompoundFilter}, fs))
 
-_filter_str(f::Filter)          = "($(f.col),$(f.op),$(f.val))"
-_filter_str(cf::CompoundFilter) = join(_filter_str.(cf.parts), "~$(cf.combinator)")
+const _FilterLike = Union{DBFilter,DBCompoundFilter}
+Base.:&(a::_FilterLike, b::_FilterLike) = DBCompoundFilter("and", _FilterLike[a, b])
+Base.:|(a::_FilterLike, b::_FilterLike) = DBCompoundFilter("or",  _FilterLike[a, b])
 
-struct Sort
+Base.string(f::DBFilter)          = "($(f.col),$(f.op),$(f.val))"
+Base.string(cf::DBCompoundFilter) = join(string.(cf.parts), "~$(cf.combinator)")
+
+struct DBSort
     col::String; desc::Bool
-    Sort(col; desc::Bool=false) = new(String(col), desc)
+    DBSort(col; desc::Bool=false) = new(String(col), desc)
 end
-Sort(col::Symbol; kw...) = Sort(string(col); kw...)
-_sort_str(s::Sort) = s.desc ? "-$(s.col)" : s.col
+DBSort(col::Symbol; kw...) = DBSort(string(col); kw...)
+Base.string(s::DBSort) = s.desc ? "-$(s.col)" : s.col
 
 function build_query(;
         where  = nothing,
@@ -35,9 +44,9 @@ function build_query(;
         limit  = nothing,
         offset = nothing)::Vector{Pair{String,String}}
     q = Pair{String,String}[]
-    isnothing(where)  || push!(q, "where"  => _filter_str(where))
+    isnothing(where)  || push!(q, "where"  => string(where))
     isnothing(sort)   || push!(q, "sort"   => (sort isa Vector ?
-                                    join(_sort_str.(sort), ",") : _sort_str(sort)))
+                                    join(string.(sort), ",") : string(sort)))
     isnothing(fields) || push!(q, "fields" => join(fields, ","))
     isnothing(limit)  || push!(q, "limit"  => string(limit))
     isnothing(offset) || push!(q, "offset" => string(offset))
